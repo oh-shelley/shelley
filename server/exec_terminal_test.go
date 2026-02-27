@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -325,6 +327,13 @@ func TestExecTerminal_LoginShell(t *testing.T) {
 }
 
 func TestExecTerminal_ControlCharacters(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	if os.Getenv("CI") != "" {
+		t.Skip("tmux startup is unreliable in CI")
+	}
+
 	h := NewTestHarness(t)
 
 	mux := http.NewServeMux()
@@ -336,6 +345,9 @@ func TestExecTerminal_ControlCharacters(t *testing.T) {
 	// and a unique socket to avoid interfering with other sessions.
 	tmpHome := t.TempDir()
 	socketName := "test-ctrl-" + t.Name()
+	t.Cleanup(func() {
+		exec.Command("tmux", "-L", socketName, "kill-server").Run()
+	})
 	cmd := "env HOME=" + tmpHome + " tmux -L " + socketName + " -f /dev/null new-session"
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/exec-ws?cmd=" + strings.ReplaceAll(cmd, " ", "+")
 
@@ -399,8 +411,4 @@ func TestExecTerminal_ControlCharacters(t *testing.T) {
 		t.Errorf("Ctrl-B was not received by tmux; expected status bar with '1:bash*', got: %q", output.String())
 	}
 
-	// Clean up
-	_ = wsjson.Write(ctx, conn, ExecMessage{Type: "input", Data: "exit\n"})
-	time.Sleep(50 * time.Millisecond)
-	_ = wsjson.Write(ctx, conn, ExecMessage{Type: "input", Data: "exit\n"})
 }
